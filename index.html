@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Day02 · 上下文窗口与 MCP/Skills 调用演示</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700;900&family=JetBrains+Mono:wght@400;600&display=swap');
+
+  :root {
+    --bg-deep: #0a0e1a;
+    --bg-card: #111827;
+    --bg-panel: #0d1225;
+    --bg-slot: #1a2235;
+    --border-dim: #1e293b;
+    --border-active: #334155;
+    --text-primary: #f1f5f9;
+    --text-secondary: #94a3b8;
+    --text-dim: #475569;
+
+    --c-system: #8b5cf6;
+    --c-memory: #ec4899;
+    --c-global-md: #06b6d4;
+    --c-project-md: #3b82f6;
+    --c-rules: #10b981;
+    --c-user: #f59e0b;
+    --c-ai: #6366f1;
+    --c-read: #84cc16;
+    --c-tool: #f97316;
+    --c-mcp: #14b8a6;
+    --c-mcp-def: #2dd4bf;
+    --c-skills: #f43f5e;
+    --c-skill-active: #fb7185;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', sans-serif;
+    background: var(--bg-deep);
+    color: var(--text-primary);
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: -20%;
+    background:
+      radial-gradient(ellipse 600px 400px at 15% 25%, rgba(139,92,246,0.06), transparent),
+      radial-gradient(ellipse 500px 500px at 85% 55%, rgba(6,182,212,0.05), transparent),
+      radial-gradient(ellipse 400px 300px at 50% 85%, rgba(59,130,246,0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ===== Main Layout ===== */
+  .stage {
+    position: relative;
+    z-index: 1;
+    width: 100vw;
+    height: 100vh;
+    display: grid;
+    grid-template-rows: 52px 1fr 36px;
+    grid-template-columns: 22% 56% 22%;
+    gap: 0;
+  }
+
+  /* ===== Header ===== */
+  .header {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 24px;
+    border-bottom: 1px solid var(--border-dim);
+    background: rgba(10,14,26,0.8);
+    backdrop-filter: blur(10px);
+  }
+  .header h1 {
+    font-size: 17px;
+    font-weight: 700;
+    background: linear-gradient(135deg, var(--c-global-md), var(--c-project-md));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .phase-tag {
+    font-size: 11px;
+    padding: 3px 10px;
+    border-radius: 10px;
+    font-weight: 600;
+    transition: all 0.4s;
+  }
+  .phase-tag.boot { background: rgba(139,92,246,0.15); color: var(--c-system); }
+  .phase-tag.chat { background: rgba(245,158,11,0.15); color: var(--c-user); }
+  .phase-tag.tool { background: rgba(16,185,129,0.15); color: var(--c-rules); }
+  .phase-tag.overflow { background: rgba(244,63,94,0.15); color: var(--c-skills); }
+  .phase-tag.manage { background: rgba(6,182,212,0.15); color: var(--c-global-md); }
+  .phase-tag.mcp { background: rgba(20,184,166,0.15); color: var(--c-mcp); }
+  .phase-tag.skill { background: rgba(244,63,94,0.15); color: var(--c-skills); }
+  .phase-tag.danger { background: rgba(220,38,38,0.2); color: #fca5a5; animation: pulse 1s infinite; }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.7; }
+  }
+  .step-counter {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  /* ===== Footer ===== */
+  .footer {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 20px;
+    font-size: 11px;
+    color: var(--text-dim);
+    border-top: 1px solid var(--border-dim);
+    padding: 0 24px;
+    background: rgba(10,14,26,0.8);
+  }
+  .footer kbd {
+    display: inline-block;
+    padding: 1px 6px;
+    border: 1px solid var(--border-dim);
+    border-radius: 3px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    background: var(--bg-slot);
+    color: var(--text-secondary);
+  }
+
+  /* ===== Left Panel: Sources ===== */
+  .panel-sources {
+    border-right: 1px solid var(--border-dim);
+    padding: 16px 14px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: rgba(13,18,37,0.5);
+  }
+  .panel-sources .panel-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--text-dim);
+    margin-bottom: 8px;
+  }
+  .source-group {
+    margin-bottom: 10px;
+  }
+  .source-group-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    color: var(--text-secondary);
+    padding: 8px 10px 5px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .source-group-label .group-icon {
+    font-size: 13px;
+  }
+  .source-group-label::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border-dim);
+    margin-left: 6px;
+  }
+  .source-group + .source-group {
+    border-top: 1px solid var(--border-dim);
+    padding-top: 8px;
+    margin-top: 4px;
+  }
+  .source-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-dim);
+    border: 1px solid transparent;
+    transition: all 0.4s ease;
+    position: relative;
+  }
+  .source-item .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    transition: all 0.4s;
+    opacity: 0.3;
+  }
+  .source-item.active {
+    color: var(--text-primary);
+    background: rgba(255,255,255,0.03);
+  }
+  .source-item.active .dot {
+    opacity: 1;
+    box-shadow: 0 0 8px currentColor;
+  }
+  .source-item.loaded {
+    color: var(--text-secondary);
+  }
+  .source-item.loaded .dot {
+    opacity: 0.6;
+  }
+  .source-item .icon-svg {
+    width: 14px;
+    height: 14px;
+    opacity: 0.5;
+    transition: all 0.4s;
+  }
+  .source-item.active .icon-svg,
+  .source-item.loaded .icon-svg {
+    opacity: 1;
+  }
+  /* Skills specific styles */
+  .source-item.skill-available {
+    color: var(--text-dim);
+    opacity: 0.5;
+  }
+  .source-item.skill-triggering {
+    animation: skillPulse 0.6s ease-in-out;
+    border-color: var(--c-skills);
+    background: rgba(244,63,94,0.1);
+  }
+  @keyframes skillPulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.02); box-shadow: 0 0 12px rgba(244,63,94,0.3); }
+  }
+
+  /* ===== Center Panel: Context Window ===== */
+  .panel-context {
+    border-right: 1px solid var(--border-dim);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .panel-context-header {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border-dim);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(13,18,37,0.3);
+  }
+  .panel-context-header h2 {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+  .token-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .token-bar .label {
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+  .token-bar .bar {
+    width: 120px;
+    height: 6px;
+    background: var(--bg-slot);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .token-bar .bar .fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--c-global-md), var(--c-project-md));
+    transition: width 0.5s ease, background 0.3s;
+  }
+  .token-bar .bar.warning .fill {
+    background: linear-gradient(90deg, var(--c-user), var(--c-tool));
+  }
+  .token-bar .bar.danger .fill {
+    background: linear-gradient(90deg, var(--c-skills), #dc2626);
+  }
+  .token-bar .count {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--text-secondary);
+    min-width: 60px;
+    text-align: right;
+  }
+  .context-container {
+    flex: 1;
+    padding: 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ctx-block {
+    padding: 12px 14px;
+    border-radius: 8px;
+    border: 1px solid;
+    font-size: 12px;
+    animation: slideIn 0.4s ease;
+    position: relative;
+  }
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(-10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .ctx-block.locked {
+    opacity: 0.7;
+  }
+  .ctx-block.locked::after {
+    content: '';
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    opacity: 0.5;
+  }
+  .ctx-block h3 {
+    font-size: 11px;
+    font-weight: 600;
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ctx-block p {
+    font-size: 11px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+  }
+  .ctx-block.big {
+    max-height: 120px;
+    overflow-y: auto;
+  }
+  .ctx-block.huge {
+    max-height: 200px;
+    overflow-y: auto;
+  }
+  /* Context block types */
+  .ctx-block.type-system { background: rgba(139,92,246,0.12); border-color: rgba(139,92,246,0.3); color: #c4b5fd; }
+  .ctx-block.type-memory { background: rgba(236,72,153,0.12); border-color: rgba(236,72,153,0.3); color: #f9a8d4; }
+  .ctx-block.type-global-md { background: rgba(6,182,212,0.12); border-color: rgba(6,182,212,0.3); color: #67e8f9; }
+  .ctx-block.type-project-md { background: rgba(59,130,246,0.12); border-color: rgba(59,130,246,0.3); color: #93c5fd; }
+  .ctx-block.type-rules { background: rgba(16,185,129,0.12); border-color: rgba(16,185,129,0.3); color: #6ee7b7; }
+  .ctx-block.type-user { background: rgba(245,158,11,0.12); border-color: rgba(245,158,11,0.3); color: #fcd34d; }
+  .ctx-block.type-ai { background: rgba(99,102,241,0.12); border-color: rgba(99,102,241,0.3); color: #a5b4fc; }
+  .ctx-block.type-read { background: rgba(132,204,22,0.12); border-color: rgba(132,204,22,0.3); color: #bef264; }
+  .ctx-block.type-tool { background: rgba(249,115,22,0.12); border-color: rgba(249,115,22,0.3); color: #fdba74; }
+  .ctx-block.type-mcp { background: rgba(20,184,166,0.12); border-color: rgba(20,184,166,0.3); color: #5eead4; }
+  .ctx-block.type-mcp-def { background: rgba(45,212,191,0.12); border-color: rgba(45,212,191,0.3); color: #99f6e4; }
+  .ctx-block.type-skills { background: rgba(244,63,94,0.12); border-color: rgba(244,63,94,0.3); color: #fda4af; }
+  .ctx-block.type-skill-active { background: rgba(251,113,133,0.15); border-color: rgba(251,113,133,0.4); color: #fecdd3; }
+
+  /* ===== Right Panel: Chat ===== */
+  .panel-chat {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .panel-chat-header {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border-dim);
+    background: rgba(13,18,37,0.3);
+  }
+  .panel-chat-header h2 {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+  .chat-messages {
+    flex: 1;
+    padding: 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .chat-message {
+    padding: 12px 14px;
+    border-radius: 8px;
+    font-size: 12px;
+    line-height: 1.6;
+    animation: messageIn 0.3s ease;
+  }
+  @keyframes messageIn {
+    from { opacity: 0; transform: translateX(20px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  .chat-message.user {
+    background: rgba(245,158,11,0.15);
+    border: 1px solid rgba(245,158,11,0.3);
+    color: var(--text-primary);
+  }
+  .chat-message.ai {
+    background: rgba(99,102,241,0.15);
+    border: 1px solid rgba(99,102,241,0.3);
+    color: var(--text-primary);
+  }
+
+  /* ===== Queue Bar ===== */
+  .queue-bar {
+    display: flex;
+    gap: 2px;
+    padding: 8px 0;
+    overflow-x: auto;
+  }
+  .queue-cell {
+    width: 24px;
+    height: 6px;
+    background: var(--bg-slot);
+    border-radius: 2px;
+    flex-shrink: 0;
+    transition: all 0.3s;
+  }
+  .queue-cell.filled {
+    opacity: 0.8;
+  }
+  .queue-cell.current {
+    box-shadow: 0 0 8px currentColor;
+    transform: scaleY(1.5);
+  }
+
+  /* ===== Step Description ===== */
+  .step-description {
+    padding: 14px 20px;
+    background: rgba(13,18,37,0.5);
+    border-top: 1px solid var(--border-dim);
+  }
+  .step-description p {
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+  }
+
+  /* ===== Overlays ===== */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(10,14,26,0.95);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    z-index: 100;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.4s;
+  }
+  .overlay.active {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .overlay h2 {
+    font-size: 24px;
+    font-weight: 700;
+    margin-bottom: 12px;
+    background: linear-gradient(135deg, var(--c-global-md), var(--c-project-md));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .overlay p {
+    font-size: 14px;
+    color: var(--text-secondary);
+    max-width: 500px;
+    text-align: center;
+    line-height: 1.8;
+  }
+  .overlay .highlight {
+    color: var(--c-mcp);
+    font-weight: 600;
+  }
+
+  /* ===== Controls ===== */
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .btn {
+    padding: 6px 14px;
+    border: 1px solid var(--border-dim);
+    border-radius: 6px;
+    background: var(--bg-slot);
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .btn:hover {
+    background: var(--border-active);
+    color: var(--text-primary);
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--c-global-md), var(--c-project-md));
+    border: none;
+    color: white;
+  }
+  .btn-primary:hover {
+    opacity: 0.9;
+  }
+  .btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  /* ===== MCP Definition Badge ===== */
+  .mcp-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    background: rgba(20,184,166,0.15);
+    border: 1px solid rgba(20,184,166,0.3);
+    border-radius: 4px;
+    font-size: 10px;
+    color: var(--c-mcp);
+    margin-left: 6px;
+  }
+  .skill-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    background: rgba(244,63,94,0.15);
+    border: 1px solid rgba(244,63,94,0.3);
+    border-radius: 4px;
+    font-size: 10px;
+    color: var(--c-skills);
+    margin-left: 6px;
+  }
+</style>
+</head>
+<body>
+  <div class="stage">
+    <!-- Header -->
+    <div class="header">
+      <h1>Day02 · 上下文窗口与 MCP/Skills 调用演示</h1>
+      <div class="header-right">
+        <span class="phase-tag boot" id="phaseTag">BOOT</span>
+        <span class="step-counter" id="stepCounter">0/30</span>
+      </div>
+    </div>
+
+    <!-- Left Panel: Sources -->
+    <div class="panel-sources" id="panelSources">
+      <!-- Dynamically populated -->
+    </div>
+
+    <!-- Center Panel: Context Window -->
+    <div class="panel-context">
+      <div class="panel-context-header">
+        <h2>上下文窗口</h2>
+        <div class="token-bar">
+          <span class="label">容量</span>
+          <div class="bar" id="tokenBar">
+            <div class="fill" id="tokenFill" style="width: 0%"></div>
+          </div>
+          <span class="count" id="tokenCount">0 / 200K</span>
+        </div>
+      </div>
+      <div class="context-container" id="contextContainer">
+        <!-- Context blocks appear here -->
+      </div>
+      <div class="step-description">
+        <p id="stepDesc">准备就绪</p>
+      </div>
+    </div>
+
+    <!-- Right Panel: Chat -->
+    <div class="panel-chat">
+      <div class="panel-chat-header">
+        <h2>对话</h2>
+      </div>
+      <div class="chat-messages" id="chatMessages">
+        <!-- Chat messages appear here -->
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="footer">
+      <div class="controls">
+        <button class="btn" id="btnPrev">◀ 上一步</button>
+        <button class="btn" id="btnNext">下一步 ▶</button>
+      </div>
+      <span>点击任意位置或按 <kbd>→</kbd> 下一步，<kbd>←</kbd> 上一步</span>
+    </div>
+  </div>
+
+  <!-- Boot Overlay -->
+  <div class="overlay" id="bootOverlay">
+    <h2>开机加载完成</h2>
+    <p>
+      <span class="highlight">常驻层</span> 已加载：System Prompt、CLAUDE.md、Memory、MCP 工具定义<br>
+      这些内容带有 🔒 标记，即使上下文窗口压缩也会重新加载回来
+    </p>
+  </div>
+
+  <!-- Summary Overlay -->
+  <div class="overlay" id="summaryOverlay">
+    <h2>演示完成</h2>
+    <p>
+      你已完整体验了 <span class="highlight">上下文窗口的运作原理</span><br>
+      包括 MCP 双阶段加载和 Skills 触发机制
+    </p>
+  </div>
+
+<script>
+// ===== Icons =====
+const ICONS = {
+  system: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="12" height="12" rx="2"/><path d="M2 6h12"/><path d="M6 10h4"/></svg>`,
+  memory: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 2h8l2 3v9H2V5z"/><path d="M4 2v3h8"/><path d="M6 8v4M10 8v4"/></svg>`,
+  globalMd: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 2h6l3 3v9H4z"/><path d="M10 2v3h3"/></svg>`,
+  projectMd: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 2h6l3 3v9H4z"/><path d="M10 2v3h3"/><circle cx="8" cy="10" r="1.5"/></svg>`,
+  rules: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 2h8v12H4z"/><path d="M4 6h8"/><path d="M6 8v4M10 8v4"/></svg>`,
+  read: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 2h6l3 3v9H4z"/><path d="M10 2v3h3"/><path d="M6 8h5M6 10h3"/></svg>`,
+  tool: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9.5 2.5l4 4-7 7-4-4z"/><path d="M3 13l-1 1"/><circle cx="12" cy="4" r="1"/></svg>`,
+  mcp: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="2"/><circle cx="3" cy="4" r="1.5"/><circle cx="13" cy="4" r="1.5"/><circle cx="3" cy="12" r="1.5"/><circle cx="13" cy="12" r="1.5"/><path d="M4.3 5.2L6.5 6.8M9.5 6.8l2.2-1.6M4.3 10.8L6.5 9.2M9.5 9.2l2.2 1.6"/></svg>`,
+  skills: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="8,1 10,6 15,6 11,9.5 12.5,14.5 8,11.5 3.5,14.5 5,9.5 1,6 6,6"/></svg>`,
+  lock: `<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 016 0v2"/></svg>`,
+};
+
+// ===== Source definitions (grouped) =====
+const SOURCE_GROUPS = [
+  {
+    label: '常驻层（开机加载）',
+    icon: '🔒',
+    items: [
+      { id: 'system', label: 'System Prompt', color: 'var(--c-system)', icon: ICONS.system },
+      { id: 'memory', label: 'MEMORY.md', color: 'var(--c-memory)', icon: ICONS.memory },
+      { id: 'global-md', label: '全局 CLAUDE.md', color: 'var(--c-global-md)', icon: ICONS.globalMd },
+      { id: 'project-md', label: '项目 CLAUDE.md', color: 'var(--c-project-md)', icon: ICONS.projectMd },
+      { id: 'rules', label: 'Rules', color: 'var(--c-rules)', icon: ICONS.rules },
+      { id: 'mcp-def', label: 'MCP Server 工具定义', color: 'var(--c-mcp-def)', icon: ICONS.mcp },
+    ]
+  },
+  {
+    label: 'Skills（按需触发）',
+    icon: '⭐',
+    items: [
+      { id: 'skill-weather', label: '天气查询 Skill', color: 'var(--c-skills)', icon: ICONS.skills, skill: true },
+      { id: 'skill-image', label: '图片生成 Skill', color: 'var(--c-skills)', icon: ICONS.skills, skill: true },
+      { id: 'skill-web', label: '网页搜索 Skill', color: 'var(--c-skills)', icon: ICONS.skills, skill: true },
+    ]
+  },
+  {
+    label: '工具调用（按需加载）',
+    icon: '🔧',
+    items: [
+      { id: 'read', label: 'Read 工具', color: 'var(--c-read)', icon: ICONS.read },
+      { id: 'tool', label: 'Bash / Edit', color: 'var(--c-tool)', icon: ICONS.tool },
+      { id: 'mcp-call', label: 'MCP 工具调用结果', color: 'var(--c-mcp)', icon: ICONS.mcp },
+    ]
+  },
+];
+
+// Flat list for lookups
+const SOURCES = SOURCE_GROUPS.flatMap(g => g.items);
+
+// ===== Step definitions =====
+const STEPS = [
+  // Step 0: blank
+  {
+    desc: '三栏就位，上下文窗口是空的容器',
+    phase: 'boot', phaseLabel: 'READY',
+    tokens: 0, pct: 0,
+  },
+  // Step 1: MCP Server 工具定义加载
+  {
+    desc: 'MCP Server 工具定义加载——定义可用的外部工具（天气查询、图片生成、网页搜索）',
+    phase: 'boot', phaseLabel: 'BOOT',
+    tokens: 2000, pct: 3,
+    source: 'mcp-def',
+    ctx: { type: 'mcp-def', label: 'MCP Server 工具定义', preview: '"weather_query": 查询天气，"image_gen": 生成图片，"web_search": 网页搜索...', size: '~2K', big: false, locked: true },
+  },
+  // Step 2: System Prompt
+  {
+    desc: 'System Prompt 加载——Anthropic 写的"出厂指令"，对用户完全隐藏',
+    phase: 'boot', phaseLabel: 'BOOT',
+    tokens: 6200, pct: 9,
+    source: 'system',
+    ctx: { type: 'system', label: 'System Prompt', preview: '(Anthropic 编写，对用户隐藏，不可修改)', size: '~4K', big: false, locked: true },
+  },
+  // Step 3: Global CLAUDE.md
+  {
+    desc: '全局 CLAUDE.md 加载——你写给所有项目的协作规范',
+    phase: 'boot', phaseLabel: 'BOOT',
+    tokens: 10000, pct: 15,
+    source: 'global-md',
+    ctx: { type: 'global-md', label: '# claudeMd → 全局 CLAUDE.md', preview: '"永远用中文沟通，不客套不废话，简洁为主……"', size: '~3.5K', big: true, locked: true },
+  },
+  // Step 4: Project CLAUDE.md
+  {
+    desc: '项目 CLAUDE.md 加载——这个项目专属的指令',
+    phase: 'boot', phaseLabel: 'BOOT',
+    tokens: 11500, pct: 17,
+    source: 'project-md',
+    ctx: { type: 'project-md', label: '# claudeMd → 项目 CLAUDE.md', preview: '"穹狼科创 STEM 教育，三校区，培训对象零基础……"', size: '~1.5K', big: false, locked: true },
+  },
+  // Step 5: Rules
+  {
+    desc: 'Rules 加载——按岗位分的规则文件',
+    phase: 'boot', phaseLabel: 'BOOT',
+    tokens: 12000, pct: 18,
+    source: 'rules',
+    ctx: { type: 'rules', label: 'Rules (.claude/rules/*.md)', preview: '"课后反馈用温暖语气，不含负面评价……"', size: '~500', big: false, locked: true },
+  },
+  // Step 6: Memory
+  {
+    desc: 'Memory 也在开机时加载——Claude 跨对话自动积累的记忆。开机完成！',
+    phase: 'boot', phaseLabel: 'BOOT',
+    tokens: 12800, pct: 19,
+    source: 'memory',
+    ctx: { type: 'memory', label: '# auto memory → MEMORY.md', preview: '"Vic，VEX 项目负责人，9 年少儿编程机器人机构从业经验，专注 VEX IQ/VIQC/VRC 梯队培养…"', size: '~800', big: false, locked: true },
+    bootComplete: true,
+  },
+  // Step 7: User message 1 - VEX IQ 课件
+  {
+    desc: '你发了一条消息——请求编写 VEX IQ 预备班课件',
+    phase: 'chat', phaseLabel: 'CHAT',
+    tokens: 12920, pct: 19,
+    chat: { role: 'user', text: '帮我写一份 VEX IQ 预备班的课件，主题是齿轮传动基础' },
+    ctx: { type: 'user', label: '用户消息："帮我写一份 VEX IQ 预备班课件…"', size: '120', big: false },
+  },
+  // Step 8: AI reply 1
+  {
+    desc: 'AI 生成回复——结合你的从业经验生成专业课件',
+    phase: 'chat', phaseLabel: 'CHAT',
+    tokens: 15500, pct: 23,
+    chat: { role: 'ai', text: '好的，Vic。以下是 VEX IQ《齿轮传动基础》课件：\n\n一、教学目标：理解齿轮作用、掌握齿轮比计算\n二、课程导入：从自行车变速引入概念\n三、知识讲解：直齿轮、锥齿轮、蜗轮蜗杆\n四、实践任务：搭建两级减速箱' },
+    ctx: { type: 'ai', label: 'AI 回复：VEX IQ 齿轮传动课件', size: '~500', big: false },
+  },
+  // Step 9: User message 2 - 查询赛事规则
+  {
+    desc: '你想查询最新赛季的赛事规则',
+    phase: 'chat', phaseLabel: 'CHAT',
+    tokens: 15700, pct: 24,
+    chat: { role: 'user', text: '帮我查询 2025-2026 赛季 VEX IQ 的最新赛事规则' },
+    ctx: { type: 'user', label: '用户消息：查询 2025-2026 赛季 VEX IQ 最新赛事规则', size: '150', big: false },
+    skillTrigger: 'skill-web',
+  },
+  // Step 10: Web skill activating
+  {
+    desc: '网页搜索 Skill 激活——需要获取最新官方规则',
+    phase: 'skill', phaseLabel: 'SKILL ACTIVATING',
+    tokens: 15700, pct: 24,
+    skillActivate: 'skill-web',
+  },
+  // Step 11: Web search via MCP
+  {
+    desc: '调用网页搜索 API——搜索 VEX 官网最新规则',
+    phase: 'mcp', phaseLabel: 'MCP CALL',
+    tokens: 15800, pct: 24,
+    source: 'mcp-call',
+    ctx: { type: 'mcp', label: 'MCP 调用：web_search({ query: "VEX IQ 2025-2026 Game Manual" })', preview: '搜索 VEX Robotics 官网...', size: '~100', big: false },
+  },
+  // Step 12: Web search results return
+  {
+    desc: '搜索结果返回——找到官方比赛手册',
+    phase: 'mcp', phaseLabel: 'MCP RESULT',
+    tokens: 18000, pct: 27,
+    source: 'mcp-call',
+    ctx: { type: 'mcp', label: 'MCP 返回：VEX IQ 2025-2026 赛事规则', preview: '赛季主题：Full Volume\n场地：3m×6m\n自动 60 秒 + 手动 90 秒\n机器人限制：40×40×40cm', size: '~800', big: false },
+  },
+  // Step 13: AI reply with rules summary
+  {
+    desc: 'AI 总结赛事规则要点',
+    phase: 'chat', phaseLabel: 'CHAT',
+    tokens: 19000, pct: 29,
+    chat: { role: 'ai', text: '2025-2026 VEX IQ 赛季主题：Full Volume\n- 核心任务：发射圆环到得分柱\n- 自动环节 60 秒，手动 90 秒\n- 联队作战，最高 120 分' },
+    ctx: { type: 'ai', label: 'AI 回复：赛事规则摘要', size: '~200', big: false },
+  },
+  // Step 14: User message 3 - 设计海报
+  {
+    desc: '你请求根据赛事规则设计宣传海报',
+    phase: 'chat', phaseLabel: 'CHAT',
+    tokens: 19200, pct: 29,
+    chat: { role: 'user', text: '根据这个赛事规则，设计一份招生宣传海报' },
+    ctx: { type: 'user', label: '用户消息：设计招生宣传海报', size: '100', big: false },
+    skillTrigger: 'skill-image',
+  },
+  // Step 15: Image skill activating
+  {
+    desc: '图片生成 Skill 激活',
+    phase: 'skill', phaseLabel: 'SKILL ACTIVATING',
+    tokens: 19200, pct: 29,
+    skillActivate: 'skill-image',
+  },
+  // Step 16: Image generation via MCP
+  {
+    desc: '调用图片生成 API——创建海报设计',
+    phase: 'mcp', phaseLabel: 'MCP CALL',
+    tokens: 19400, pct: 29,
+    source: 'mcp-call',
+    ctx: { type: 'mcp', label: 'MCP 调用：image_gen({ prompt: "VEX IQ competition poster" })', preview: '调用 DALL-E 3...', size: '~80', big: false },
+  },
+  // Step 17: Image result returns
+  {
+    desc: '海报生成完成',
+    phase: 'mcp', phaseLabel: 'MCP RESULT',
+    tokens: 19500, pct: 29,
+    source: 'mcp-call',
+    ctx: { type: 'mcp', label: 'MCP 返回：生成的海报', preview: 'vex-iq-poster-2026.png (1080x1920)', size: '~50', big: false },
+  },
+  // Step 18: AI reply with poster
+  {
+    desc: 'AI 附上海报设计说明',
+    phase: 'chat', phaseLabel: 'CHAT',
+    tokens: 20000, pct: 30,
+    chat: { role: 'ai', text: '海报已生成！VEX 官方蓝 + 活力橙配色，适合朋友圈和家长群宣传' },
+    ctx: { type: 'ai', label: 'AI 回复：海报设计说明', size: '~80', big: false },
+  },
+  // Step 19: User message 4 - 查询广州天气
+  {
+    desc: '你询问广州比赛期间的天气',
+    phase: 'chat', phaseLabel: 'CHAT',
+    tokens: 20200, pct: 30,
+    chat: { role: 'user', text: '帮我查询 5 月份广州 VEX 公开赛期间的天气' },
+    ctx: { type: 'user', label: '用户消息：查询 5 月广州 VEX 公开赛天气', size: '100', big: false },
+    skillTrigger: 'skill-weather',
+  },
+  // Step 20: Weather skill activating
+  {
+    desc: '天气查询 Skill 激活',
+    phase: 'skill', phaseLabel: 'SKILL ACTIVATING',
+    tokens: 20200, pct: 30,
+    skillActivate: 'skill-weather',
+  },
+  // Step 21: Weather API call via MCP
+  {
+    desc: '调用天气 API——获取广州 5 月历史天气数据',
+    phase: 'mcp', phaseLabel: 'MCP CALL',
+    tokens: 20300, pct: 31,
+    source: 'mcp-call',
+    ctx: { type: 'mcp', label: 'MCP 调用：weather_query({ city: "广州", month: "5 月" })', preview: '查询气象局数据...', size: '~80', big: false },
+  },
+  // Step 22: Weather data returns
+  {
+    desc: '天气数据返回——广州 5 月气候统计',
+    phase: 'mcp', phaseLabel: 'MCP RESULT',
+    tokens: 21500, pct: 32,
+    source: 'mcp-call',
+    ctx: { type: 'mcp', label: 'MCP 返回：广州 5 月天气', preview: '25-32°C, 湿度 80-95%, 梅雨季多阵雨', size: '~200', big: false },
+  },
+  // Step 23: AI reply with weather advice
+  {
+    desc: 'AI 给出参赛天气建议',
+    phase: 'chat', phaseLabel: 'CHAT',
+    tokens: 22000, pct: 33,
+    chat: { role: 'ai', text: '广州 5 月 25-32°C 湿热，正值梅雨季。建议携带雨具，电子设备注意防潮' },
+    ctx: { type: 'ai', label: 'AI 回复：天气及参赛建议', size: '~100', big: false },
+  },
+  // Step 24: Context window filling up
+  {
+    desc: '上下文越来越满了——课件、规则、海报、天气数据都在占用空间',
+    phase: 'overflow', phaseLabel: 'WARNING',
+    tokens: 150000, pct: 75,
+    warning: true,
+  },
+  // Step 24b: More context - approaching limit
+  {
+    desc: '继续提问——上下文逼近 200K 上限，系统发出警告',
+    phase: 'overflow', phaseLabel: 'DANGER',
+    tokens: 185000, pct: 92,
+    warning: true,
+    critical: true,
+  },
+  // Step 25: Auto unload old messages
+  {
+    desc: '自动卸载！早期对话和工具输出被清理，但常驻层（System/CLAUDE.md/Memory/MCP 定义）保持不变',
+    phase: 'overflow', phaseLabel: 'UNLOAD',
+    tokens: 80000, pct: 40,
+    unload: true,
+  },
+  // Step 25c: /compact
+  {
+    desc: '/compact 压缩——AI 主动总结对话历史，进一步释放空间',
+    phase: 'manage', phaseLabel: 'COMPACT',
+    tokens: 35000, pct: 17,
+    compact: true,
+    chat: { role: 'user', text: '/compact' },
+  },
+  // Step 26: Summary
+  {
+    desc: '演示完成！你已体验了完整的上下文窗口运作原理，包括 MCP 双阶段和 Skills 触发机制',
+    phase: 'manage', phaseLabel: 'DONE',
+    tokens: 35000, pct: 17,
+    summary: true,
+  },
+];
+
+// ===== State =====
+let currentStep = -1;
+const ctxBlocks = [];
+const loadedSources = new Set();
+const activatedSkills = new Set();
+
+// ===== DOM refs =====
+const panelSources = document.getElementById('panelSources');
+const contextContainer = document.getElementById('contextContainer');
+const chatMessages = document.getElementById('chatMessages');
+const stepDesc = document.getElementById('stepDesc');
+const stepCounter = document.getElementById('stepCounter');
+const phaseTag = document.getElementById('phaseTag');
+const tokenCount = document.getElementById('tokenCount');
+const tokenFill = document.getElementById('tokenFill');
+const tokenBar = document.getElementById('tokenBar');
+const bootOverlay = document.getElementById('bootOverlay');
+const summaryOverlay = document.getElementById('summaryOverlay');
+const btnPrev = document.getElementById('btnPrev');
+const btnNext = document.getElementById('btnNext');
+
+// ===== Init =====
+function init() {
+  // Build source list with groups
+  SOURCE_GROUPS.forEach(group => {
+    const groupDiv = document.createElement('div');
+    groupDiv.className = 'source-group';
+    const labelDiv = document.createElement('div');
+    labelDiv.className = 'source-group-label';
+    labelDiv.innerHTML = `<span class="group-icon">${group.icon}</span>${group.label}`;
+    groupDiv.appendChild(labelDiv);
+    group.items.forEach(s => {
+      const el = document.createElement('div');
+      el.className = 'source-item' + (s.skill ? ' skill-available' : '');
+      el.id = `source-${s.id}`;
+      el.innerHTML = `
+        <span class="dot" style="background:${s.color};color:${s.color}"></span>
+        <span class="icon-svg" style="color:${s.color}">${s.icon}</span>
+        <span>${s.label}</span>
+        ${s.skill ? '<span class="skill-badge">待触发</span>' : ''}
+        ${s.id === 'mcp-def' ? '<span class="mcp-badge">常驻</span>' : ''}
+      `;
+      groupDiv.appendChild(el);
+    });
+    panelSources.appendChild(groupDiv);
+  });
+
+  goToStep(0);
+}
+
+// ===== Navigation =====
+function goToStep(step) {
+  if (step < 0 || step >= STEPS.length) return;
+
+  const prevStep = currentStep;
+  currentStep = step;
+  const s = STEPS[step];
+
+  // Update UI
+  stepCounter.textContent = `${step}/${STEPS.length - 1}`;
+  stepDesc.textContent = s.desc;
+  phaseTag.textContent = s.phaseLabel;
+  phaseTag.className = 'phase-tag ' + s.phase + (s.critical ? ' danger' : '');
+  tokenCount.textContent = `${s.tokens >= 1000 ? (s.tokens/1000).toFixed(1) + 'K' : s.tokens} / 200K`;
+  tokenFill.style.width = s.pct + '%';
+  tokenBar.className = 'token-bar bar' + (s.pct > 90 ? ' danger' : s.pct > 70 ? ' warning' : '');
+
+  // Handle boot overlay
+  if (s.bootComplete && prevStep < currentStep) {
+    bootOverlay.classList.add('active');
+    setTimeout(() => bootOverlay.classList.remove('active'), 2000);
+  }
+
+  // Handle summary overlay
+  if (s.summary && prevStep < currentStep) {
+    summaryOverlay.classList.add('active');
+    setTimeout(() => summaryOverlay.classList.remove('active'), 3000);
+  }
+
+  // Handle unload - remove non-locked context blocks
+  if (s.unload && prevStep < currentStep) {
+    setTimeout(() => {
+      const blocks = contextContainer.querySelectorAll('.ctx-block:not(.locked)');
+      blocks.forEach((block, i) => {
+        setTimeout(() => {
+          block.style.opacity = '0';
+          block.style.transform = 'translateX(-20px)';
+          setTimeout(() => block.remove(), 300);
+        }, i * 100);
+      });
+      // Clear ctxBlocks array but keep track of locked ones
+      const lockedBlocks = Array.from(contextContainer.querySelectorAll('.ctx-block.locked'))
+        .map(b => b.querySelector('h3')?.textContent.trim());
+      ctxBlocks.length = 0;
+      lockedBlocks.forEach(text => ctxBlocks.push(text));
+    }, 500);
+  }
+
+  // Handle compact - show compacting animation
+  if (s.compact && prevStep < currentStep) {
+    setTimeout(() => {
+      contextContainer.querySelectorAll('.ctx-block:not(.locked)').forEach((block, i) => {
+        setTimeout(() => {
+          block.style.opacity = '0.5';
+          block.style.transform = 'scale(0.95)';
+        }, i * 50);
+      });
+    }, 300);
+  }
+
+  // Update queue bar (visual only - we'll add it if needed)
+
+  // Process step content
+  processStep(s, prevStep < currentStep);
+
+  // Update buttons
+  btnPrev.disabled = step === 0;
+  btnNext.disabled = step === STEPS.length - 1;
+}
+
+function processStep(s, forward) {
+  if (!forward) return; // Only process forward for now
+
+  // Add context block if present
+  if (s.ctx && !ctxBlocks.includes(s.ctx.label)) {
+    ctxBlocks.push(s.ctx.label);
+    addCtxBlock(s.ctx);
+  }
+
+  // Add chat message if present
+  if (s.chat) {
+    addChatMessage(s.chat.role, s.chat.text);
+  }
+
+  // Handle source activation
+  if (s.source) {
+    activateSource(s.source);
+  }
+
+  // Handle skill trigger
+  if (s.skillTrigger) {
+    triggerSkill(s.skillTrigger);
+  }
+
+  // Handle skill activation
+  if (s.skillActivate) {
+    activateSkill(s.skillActivate);
+  }
+}
+
+function addCtxBlock(ctx) {
+  const block = document.createElement('div');
+  block.className = `ctx-block type-${ctx.type}` + (ctx.locked ? ' locked' : '') + (ctx.big ? ' big' : '') + (ctx.huge ? ' huge' : '');
+  block.innerHTML = `
+    <h3>${ctx.type === 'system' || ctx.locked ? ICONS.lock : ''}${ctx.label}</h3>
+    <p>${ctx.preview || ctx.size}</p>
+  `;
+  contextContainer.appendChild(block);
+  contextContainer.scrollTop = contextContainer.scrollHeight;
+}
+
+function addChatMessage(role, text) {
+  const msg = document.createElement('div');
+  msg.className = `chat-message ${role}`;
+  msg.textContent = text;
+  chatMessages.appendChild(msg);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+function activateSource(id) {
+  document.querySelectorAll('.source-item.active').forEach(el => el.classList.remove('active'));
+  const el = document.getElementById(`source-${id}`);
+  if (el) {
+    el.classList.add('active', 'loaded');
+    loadedSources.add(id);
+  }
+}
+
+function triggerSkill(skillId) {
+  const el = document.getElementById(`source-${skillId}`);
+  if (el) {
+    el.classList.add('skill-triggering');
+    const badge = el.querySelector('.skill-badge');
+    if (badge) {
+      badge.textContent = '检测中...';
+    }
+  }
+}
+
+function activateSkill(skillId) {
+  const el = document.getElementById(`source-${skillId}`);
+  if (el) {
+    el.classList.remove('skill-triggering');
+    el.classList.add('active', 'loaded');
+    activatedSkills.add(skillId);
+    const badge = el.querySelector('.skill-badge');
+    if (badge) {
+      badge.textContent = '已激活';
+      badge.style.background = 'rgba(251,113,133,0.2)';
+    }
+  }
+}
+
+// ===== Event listeners =====
+btnPrev.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (currentStep > 0) goToStep(currentStep - 1);
+});
+
+btnNext.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (currentStep < STEPS.length - 1) goToStep(currentStep + 1);
+});
+
+// Click anywhere on page to go next
+document.addEventListener('click', (e) => {
+  // Ignore clicks on buttons
+  if (e.target.closest('.btn')) return;
+  if (currentStep < STEPS.length - 1) goToStep(currentStep + 1);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight') {
+    if (currentStep < STEPS.length - 1) goToStep(currentStep + 1);
+  } else if (e.key === 'ArrowLeft') {
+    if (currentStep > 0) goToStep(currentStep - 1);
+  }
+});
+
+// Start
+init();
+</script>
+</body>
+</html>
